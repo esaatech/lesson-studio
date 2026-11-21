@@ -401,7 +401,12 @@ def read_lesson_video(
     path = _owned_output(lesson.mp4_file if lesson else "")
     if lesson is None or path is None:
         return JSONResponse(status_code=404, content={"error": "The video is not ready."})
-    return FileResponse(path, media_type="video/mp4", filename=f"{path.stem}.mp4")
+    return FileResponse(
+        path,
+        media_type="video/mp4",
+        filename=f"{path.stem}.mp4",
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 async def _finish_export(store: LessonStore, lesson: LessonRecord) -> LessonRecord | JSONResponse:
