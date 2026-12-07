@@ -10,6 +10,7 @@ from pydantic import ValidationError
 from app.ai_client import AIError
 from app.config import get_settings
 from app.elevenlabs import ElevenLabsError
+from app.hold_beat import is_hold_beat
 from app.lesson.build import build_lesson
 from app.lesson_store import LessonRecord, LessonStore
 from app.schemas import BeatIn, LessonAudioRequest
@@ -95,6 +96,9 @@ async def compose_lesson(store: LessonStore, lesson: LessonRecord) -> LessonReco
     spoken_by_id = {beat.id: beat for beat in audio.beats}
     payload = []
     for raw in lesson.beats:
+        if is_hold_beat(raw):
+            payload.append(dict(raw))
+            continue
         beat_id = str(raw.get("id"))
         timing = spoken_by_id.get(beat_id)
         if timing is None:
@@ -160,5 +164,6 @@ def _audio_request(lesson: LessonRecord) -> LessonAudioRequest:
                 checkpoint=bool(beat.get("checkpoint")),
             )
             for beat in lesson.beats
+            if not is_hold_beat(beat) and str(beat.get("text") or "").strip()
         ]
     )

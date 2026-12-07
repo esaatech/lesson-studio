@@ -157,7 +157,10 @@ def create_beat(
         return JSONResponse(status_code=409, content={"error": "The lesson is being made. Wait until it finishes to add a line."})
     if lesson.status == "exporting":
         return JSONResponse(status_code=409, content={"error": "The video is being made. Wait until it finishes to add a line."})
-    if len(lesson.beats) >= 100:
+    from app.hold_beat import is_hold_beat
+
+    spoken = [beat for beat in lesson.beats if not is_hold_beat(beat)]
+    if len(spoken) >= 100:
         return JSONResponse(status_code=409, content={"error": "A lesson can have up to 100 lines."})
     beat = {
         "id": new_beat_id(lesson.beats),
@@ -271,9 +274,13 @@ def delete_beat(
         return JSONResponse(status_code=409, content={"error": "The lesson is being made. Wait until it finishes to delete a line."})
     if lesson.status == "exporting":
         return JSONResponse(status_code=409, content={"error": "The video is being made. Wait until it finishes to delete a line."})
+    from app.hold_beat import is_hold_beat
+
     if not any(str(beat.get("id")) == beat_id for beat in lesson.beats):
         return JSONResponse(status_code=404, content={"error": "Line not found"})
-    if len(lesson.beats) <= 1:
+    spoken = [beat for beat in lesson.beats if not is_hold_beat(beat)]
+    deleting_spoken = any(str(beat.get("id")) == beat_id for beat in spoken)
+    if deleting_spoken and len(spoken) <= 1:
         return JSONResponse(status_code=409, content={"error": "A lesson needs at least one line."})
     saved = store.delete_beat(lesson_id, beat_id)
     if saved is None:
@@ -296,9 +303,15 @@ async def render_lesson(
         return JSONResponse(status_code=409, content={"error": "The lesson is already being made."})
     if lesson.status not in _READY_TO_RENDER:
         return JSONResponse(status_code=409, content={"error": "Approve the script after it is ready."})
+    from app.hold_beat import is_hold_beat
+
     if not lesson.beats:
         return JSONResponse(status_code=400, content={"error": "Generate a script before approving it."})
-    if any(not str(beat.get("text") or "").strip() or not str(beat.get("visual") or "").strip() for beat in lesson.beats):
+    if any(
+        not str(beat.get("text") or "").strip() or not str(beat.get("visual") or "").strip()
+        for beat in lesson.beats
+        if not is_hold_beat(beat)
+    ):
         return JSONResponse(
             status_code=400,
             content={"error": "Each line needs spoken words and an on-screen description."},

@@ -114,7 +114,19 @@ STAGE_SCRIPT = r"""
       stage.innerHTML = `<div class="title-card"><h2 class="headline" data-drag="title" style="opacity:${titleOn}">${escapeHtml(settings.title)}</h2>${sub}${drawing}</div>`;
     }
 
+    function stillBoard(beat) {
+      return !!(beat && (beat.hold || beat.still));
+    }
+
+    function renderStillSentence(settings) {
+      stage.innerHTML = `<div class="kinetic" data-drag="sentence">${escapeHtml(String((settings && settings.sentence) || ""))}</div>`;
+    }
+
     function renderKineticText(settings, t, beat) {
+      if (stillBoard(beat)) {
+        renderStillSentence(settings);
+        return;
+      }
       const tokens = String(settings.sentence || "").split(/(\s+)/);
       const motion = settings.motion === "reveal" ? "reveal" : "highlight";
       const words = tokens.filter((token) => bare(token));
@@ -267,6 +279,10 @@ STAGE_SCRIPT = r"""
     }
 
     function renderHighlightWords(settings, t, beat) {
+      if (stillBoard(beat)) {
+        renderStillSentence(settings);
+        return;
+      }
       const tokens = settings.sentence.split(/(\s+)/);
       const on = tokens.map(() => false);
       let cursor = 0;

@@ -155,7 +155,8 @@ _PAGE = """<!DOCTYPE html>
 
     function paint(time) {{
       const beat = beatAt(time);
-      const local = Math.min(Math.max(0, time - beat.start), beat.duration || 0);
+      const frozen = beat.hold || beat.still;
+      const local = frozen ? 1e6 : Math.min(Math.max(0, time - beat.start), beat.duration || 0);
       const draw = renderers[beat.component];
       if (typeof draw === "function" && beat.settings) {{
         draw(beat.settings, local, beat);

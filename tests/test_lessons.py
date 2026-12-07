@@ -87,7 +87,9 @@ class MemoryLessonStore:
         current = self.get(lesson_id)
         if current is None:
             return None
-        remaining = [beat for beat in current.beats if str(beat.get("id")) != beat_id]
+        from app.hold_beat import beats_without
+
+        remaining = beats_without(current.beats, beat_id)
         if len(remaining) == len(current.beats) or not remaining:
             return None
         return self._replace(lesson_id, beats=retime_beats(remaining))
@@ -478,6 +480,118 @@ def test_owner_can_redraw_one_picture(tmp_path, monkeypatch):
             json={"text": "Welcome.", "visual": "A park.", "kind": "wording"},
         )
         assert refused.status_code == 409
+    finally:
+        get_settings.cache_clear()
+        app.dependency_overrides.clear()
+
+
+def test_redraw_adds_and_removes_a_hold_after_a_pause_line(tmp_path, monkeypatch):
+    from app.config import get_settings
+    from app.lesson.page import write_lesson_page
+    from app.visuals.schema import ResolvedVisual, WordTime
+
+    monkeypatch.setenv("OUTPUT_DIR", str(tmp_path))
+    get_settings.cache_clear()
+    store = MemoryLessonStore()
+    app.dependency_overrides[require_owner] = lambda: "teacher-a"
+    app.dependency_overrides[get_lesson_store] = lambda: store
+
+    async def fake_visual(beat, output_dir=None, task=None):
+        return ResolvedVisual(
+            id=beat.id,
+            component="kinetic-text",
+            settings={"sentence": beat.visual, "motion": "highlight"},
+            end_state={"component": "kinetic-text"},
+            duration=beat.duration,
+            words=[WordTime.model_validate(word.model_dump()) for word in beat.words],
+            audio_file=beat.audio_file,
+            html_file="",
+        )
+
+    monkeypatch.setattr("app.beat_redraw.generate_visual", fake_visual)
+    client = TestClient(app)
+    try:
+        beats = [
+            {
+                "id": "b1",
+                "text": "Is courage a noun that names a thing or an idea?",
+                "visual": "courage = ?",
+                "kind": "wording",
+                "checkpoint": False,
+                "component": "kinetic-text",
+                "settings": {"sentence": "courage = ?", "motion": "highlight"},
+                "audio_file": "b1.mp3",
+                "words": [{"word": "courage", "start": 0.0, "end": 0.4}],
+                "start": 0,
+                "end": 1.2,
+                "duration": 1.2,
+                "pause_after": 0,
+            },
+            {
+                "id": "b2",
+                "text": "Let's start with the core idea.",
+                "visual": "one or many",
+                "kind": "wording",
+                "component": "kinetic-text",
+                "settings": {"sentence": "one or many", "motion": "highlight"},
+                "audio_file": "b2.mp3",
+                "words": [{"word": "start", "start": 0.0, "end": 0.3}],
+                "start": 1.2,
+                "end": 3.0,
+                "duration": 1.8,
+                "pause_after": 0,
+            },
+        ]
+        lesson = store.create("teacher-a", "Nouns", beats, status="rendered")
+        page = write_lesson_page(str(lesson.id), beats, 3.0, tmp_path / "lessons" / str(lesson.id))
+        store.save_render(lesson.id, beats, str(page.parent), str(page))
+        added = client.post(
+            f"/v1/lessons/{lesson.id}/beats/b1/redraw",
+            json={
+                "text": "Is courage a noun that names a thing or an idea?",
+                "visual": "courage = ?",
+                "kind": "wording",
+                "checkpoint": True,
+            },
+        )
+        assert added.status_code == 200
+        rows = added.json()["beats"]
+        assert [beat["id"] for beat in rows] == ["b1", "b1-hold", "b2"]
+        hold = rows[1]
+        assert hold["hold"] is True
+        assert hold["still"] is True
+        assert hold["hold_for"] == "b1"
+        assert hold["audio_file"] == ""
+        assert hold["duration"] == 2.0
+        assert hold["start"] == 1.2
+        assert hold["end"] == 3.2
+        assert hold["component"] == "kinetic-text"
+        assert hold["settings"]["sentence"] == "courage = ?"
+        assert rows[2]["id"] == "b2"
+        assert rows[2]["start"] == 3.2
+        again = client.post(
+            f"/v1/lessons/{lesson.id}/beats/b1/redraw",
+            json={
+                "text": "Is courage a noun that names a thing or an idea?",
+                "visual": "courage = ?",
+                "kind": "wording",
+                "checkpoint": True,
+            },
+        )
+        assert [beat["id"] for beat in again.json()["beats"]] == ["b1", "b1-hold", "b2"]
+        removed = client.post(
+            f"/v1/lessons/{lesson.id}/beats/b1/redraw",
+            json={
+                "text": "Is courage a noun that names a thing or an idea?",
+                "visual": "courage = ?",
+                "kind": "wording",
+                "checkpoint": False,
+            },
+        )
+        assert removed.status_code == 200
+        cleared = removed.json()["beats"]
+        assert [beat["id"] for beat in cleared] == ["b1", "b2"]
+        assert cleared[1]["start"] == 1.2
     finally:
         get_settings.cache_clear()
         app.dependency_overrides.clear()

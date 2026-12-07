@@ -7,6 +7,7 @@ from pydantic import ValidationError
 
 from app.ai_client import AIError
 from app.elevenlabs import ElevenLabsError
+from app.hold_beat import is_hold_beat, sync_hold_beat
 from app.lesson_store import LessonRecord, LessonStore
 from app.schemas import BeatIn, LessonAudioRequest
 from app.service import render_lesson_audio
@@ -34,6 +35,8 @@ async def redraw_lesson_beat(
     if index < 0:
         raise RedrawFailed("Line not found")
     current = beats[index]
+    if is_hold_beat(current):
+        raise RedrawFailed("Line not found")
     spoken = text.strip()
     if spoken != str(current.get("text") or "").strip() or not _has_speech(current):
         current = await _speak_line(lesson, current, spoken, checkpoint)
@@ -73,6 +76,7 @@ async def redraw_lesson_beat(
     current["words"] = [word.model_dump() for word in picture.words] or current.get("words") or []
     current["layout"] = {}
     beats[index] = _place_line(beats, index, current)
+    beats = sync_hold_beat(beats, index, checkpoint)
     saved = store.save_beats(lesson.id, beats)
     if saved is None:
         raise RedrawFailed("Lesson not found")

@@ -59,8 +59,11 @@ def new_beat_id(beats: list[dict[str, Any]]) -> str:
 def insert_beat_after(
     beats: list[dict[str, Any]], after_id: str | None, beat: dict[str, Any]
 ) -> list[dict[str, Any]] | None:
+    from app.hold_beat import insert_after_id
+
     if not after_id:
         return [*beats, beat]
+    after_id = insert_after_id(beats, after_id)
     placed: list[dict[str, Any]] = []
     found = False
     for item in beats:
@@ -232,7 +235,9 @@ class SqlLessonStore:
         row = self._session.get(StudioLesson, lesson_id)
         if row is None:
             return None
-        remaining = [beat for beat in list(row.beats or []) if str(beat.get("id")) != beat_id]
+        from app.hold_beat import beats_without
+
+        remaining = beats_without(list(row.beats or []), beat_id)
         if len(remaining) == len(list(row.beats or [])):
             return None
         if not remaining:
